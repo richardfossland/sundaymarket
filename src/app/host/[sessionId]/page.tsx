@@ -2,7 +2,8 @@
 import { useEffect, useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import { createClient, SESSION_COLS } from '@/lib/supabase/client'
-import { Session, Player, WorldEvent } from '@/types/game'
+import { useLivePlayers } from '@/lib/client/useLivePlayers'
+import { Session, WorldEvent } from '@/types/game'
 import { WORLD_EVENTS, ROLE_LABELS } from '@/lib/constants'
 import { StorskjermButton } from '@/lib/client/storskjerm/StorskjermButton'
 
@@ -13,7 +14,7 @@ export default function HostPanel() {
   const sessionId = params.sessionId as string
 
   const [session,  setSession]  = useState<Session | null>(null)
-  const [players,  setPlayers]  = useState<Player[]>([])
+  const players = useLivePlayers(sessionId, 'host-players')
   const [loading,  setLoading]  = useState(false)
   const [isHost,   setIsHost]   = useState(false)
   // The host_id bearer token (localStorage). set_phase authorises on it server-side.
@@ -53,14 +54,8 @@ export default function HostPanel() {
         if (owner === true) setIsHost(true) // else: viewer without control
       })
 
-    supabase.from('players').select('*').eq('session_id', sessionId)
-      .then(({ data }) => { if (data) setPlayers(data) })
-
     // Realtime
     const sub = supabase.channel('host-room')
-      .on('postgres_changes', { event: '*', schema: 'market', table: 'players', filter: `session_id=eq.${sessionId}` },
-        () => supabase.from('players').select('*').eq('session_id', sessionId).then(({ data }) => { if (data) setPlayers(data) })
-      )
       .on('postgres_changes', { event: 'UPDATE', schema: 'market', table: 'sessions', filter: `id=eq.${sessionId}` },
         payload => setSession(payload.new as Session)
       )

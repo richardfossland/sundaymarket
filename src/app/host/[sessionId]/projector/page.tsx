@@ -2,7 +2,8 @@
 import { useEffect, useState } from 'react'
 import { useParams } from 'next/navigation'
 import { createClient, SESSION_COLS } from '@/lib/supabase/client'
-import { Session, Player, Building } from '@/types/game'
+import { useLivePlayers } from '@/lib/client/useLivePlayers'
+import { Session } from '@/types/game'
 import PriceTicker from '@/components/game/PriceTicker'
 import { useTavlevisning, AvsluttTavle } from '@/lib/client/storskjerm/TavleVisning'
 
@@ -13,28 +14,16 @@ export default function ProjectorView() {
   const presentasjon = useTavlevisning()
 
   const [session,   setSession]   = useState<Session | null>(null)
-  const [players,   setPlayers]   = useState<Player[]>([])
-  const [, setBuildings] = useState<Building[]>([])
+  const players = useLivePlayers(sessionId, 'projector-players')
   const [secondsLeft, setSecondsLeft] = useState<number | null>(null)
 
   useEffect(() => {
-    Promise.all([
-      supabase.from('sessions').select(SESSION_COLS).eq('id', sessionId).single(),
-      supabase.from('players').select('*').eq('session_id', sessionId),
-      supabase.from('buildings').select('*').eq('session_id', sessionId),
-    ]).then(([{ data: s }, { data: p }, { data: b }]) => {
-      if (s) setSession(s)
-      if (p) setPlayers(p)
-      if (b) setBuildings(b)
-    })
+    supabase.from('sessions').select(SESSION_COLS).eq('id', sessionId).single()
+      .then(({ data }) => { if (data) setSession(data) })
 
     const sub = supabase.channel('projector')
       .on('postgres_changes', { event: 'UPDATE', schema: 'market', table: 'sessions', filter: `id=eq.${sessionId}` },
         payload => setSession(payload.new as Session))
-      .on('postgres_changes', { event: '*', schema: 'market', table: 'players', filter: `session_id=eq.${sessionId}` },
-        () => supabase.from('players').select('*').eq('session_id', sessionId).then(({ data }) => { if (data) setPlayers(data) }))
-      .on('postgres_changes', { event: 'INSERT', schema: 'market', table: 'buildings', filter: `session_id=eq.${sessionId}` },
-        () => supabase.from('buildings').select('*').eq('session_id', sessionId).then(({ data }) => { if (data) setBuildings(data) }))
       .subscribe()
 
     return () => { supabase.removeChannel(sub) }
